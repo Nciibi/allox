@@ -1,5 +1,5 @@
 # allox
-<!-- daily progress: 2026-10-31 2/5 -->
+<!-- daily progress: 2026-10-31 3/5 -->
 
 A pure-Rust, thread-cached general-purpose memory allocator.
 
