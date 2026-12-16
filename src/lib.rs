@@ -2496,7 +2496,7 @@ mod counter_wiring_tests {
         );
     }
 
-    #[cfg(all(unix, feature = "std", feature = "telemetry"))]
+    #[cfg(all(any(unix, windows), feature = "std", feature = "telemetry"))]
     #[test]
     fn arena_region_round_trip_counts_park_not_fallback() {
         let before = volume();

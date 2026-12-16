@@ -385,7 +385,7 @@ pub(crate) unsafe fn pop_block(head: &mut *mut u8) -> Option<*mut u8> {
     }
 }
 
-#[cfg(all(test, unix, feature = "std"))]
+#[cfg(all(test, any(unix, windows), feature = "std"))]
 mod tests {
     use super::*;
     use crate::classes::{
