@@ -110,7 +110,7 @@ impl PageHeader {
         let mut head = self.free_head;
         for index in (0..count).rev() {
             let block = (start + index * block_size) as *mut u8;
-            *block.cast::<*mut u8>() = head;
+            set_next(block, head);
             head = block;
         }
         self.free_head = head;
@@ -192,7 +192,7 @@ impl SpanMaster {
             let mut b = base + SPAN_MASTER_SIZE;
             let end = base + npages as usize * PAGE_SIZE;
             while b + block_size <= end {
-                *(b as *mut *mut u8) = head;
+                set_next(b as *mut u8, head);
                 head = b as *mut u8;
                 count += 1;
                 b += block_size;
@@ -215,7 +215,7 @@ impl SpanMaster {
                 };
                 let mut b = start;
                 while b + block_size <= end {
-                    *(b as *mut *mut u8) = head;
+                    set_next(b as *mut u8, head);
                     head = b as *mut u8;
                     count += 1;
                     b += block_size;
@@ -312,7 +312,7 @@ impl BigMaster {
         let mut count = 0u32;
         let mut b = base + BIG_MASTER_SIZE;
         while b + block_size <= end {
-            *(b as *mut *mut u8) = head;
+            set_next(b as *mut u8, head);
             head = b as *mut u8;
             count += 1;
             b += block_size;
@@ -462,7 +462,7 @@ mod tests {
             let mut cur = unsafe { (*span).free_head };
             while !cur.is_null() {
                 addrs.push(cur as usize);
-                cur = unsafe { *cur.cast::<*mut u8>() };
+                cur = unsafe { next_of(cur) };
             }
             assert_eq!(addrs.len(), capacity, "bclass {}", bclass);
             addrs.sort_unstable();
@@ -586,7 +586,7 @@ mod tests {
                 assert_eq!(unsafe { SpanMaster::of(current) }, span);
                 assert!(unsafe { (*span).contains(current) });
                 addresses.push(address);
-                current = unsafe { *current.cast::<*mut u8>() };
+                current = unsafe { next_of(current) };
             }
             assert_eq!(addresses.len(), expected, "mclass {}", mclass);
             addresses.sort_unstable();
@@ -642,7 +642,7 @@ mod tests {
                 assert!(current as usize >= raw as usize + HEADER_SIZE);
                 assert!(current as usize + CLASSES[0] <= raw as usize + PAGE_SIZE);
                 count += 1;
-                current = *current.cast::<*mut u8>();
+                current = unsafe { next_of(current) };
             }
             assert_eq!(count, 4);
             assert_eq!((*page).provision(4), 4);
