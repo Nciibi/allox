@@ -23,7 +23,7 @@ use crate::sys::MutexGuard;
 use crate::sys::{self, Mutex};
 use core::mem::MaybeUninit;
 use core::ptr;
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 /// Blocks moved from pages into a thread cache in one batch.
 pub(crate) const REFILL_BATCH: u32 = 64;
@@ -312,7 +312,7 @@ unsafe fn release_inner(
 
 unsafe fn park_empty_page(list: &mut ListHead, page: *mut PageHeader) -> PageFate {
     unlink_partial(&mut list.head, page);
-    if list.empty_count < EMPTY_PAGE_CACHE_PER_CLASS {
+    if list.empty_count < EMPTY_PAGE_CACHE_PER_CLASS && try_retain_hot(PAGE_SIZE) {
         // Delayed reclamation: keep the page mapped for reuse.
         (*page).next = list.empty;
         list.empty = page;
@@ -412,6 +412,7 @@ impl GlobalHeap {
                 list.empty = (*page).next;
                 (*page).next = ptr::null_mut();
                 list.empty_count -= 1;
+                release_hot(PAGE_SIZE);
                 if (*page).flags & FLAG_NEEDS_REINIT != 0 {
                     (*page).init(class);
                     (*page).flags &= !FLAG_VIRGIN;
