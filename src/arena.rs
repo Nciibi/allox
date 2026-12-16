@@ -69,9 +69,13 @@ const HOLE_CAP_BYTES: usize = 4 * 1024 * 1024 * 1024;
 #[cfg(not(target_pointer_width = "64"))]
 const HOLE_CAP_BYTES: usize = 256 * 1024 * 1024;
 
+#[cfg(unix)]
 const MAP_FIXED: i32 = 0x10; // Linux, macOS, *BSD agree on this value.
+#[cfg(unix)]
 const MAP_PRIVATE: i32 = 0x02;
+#[cfg(unix)]
 const PROT_READ_WRITE: i32 = 0x03;
+#[cfg(unix)]
 const PROT_NONE: i32 = 0x00;
 
 // Same allowlist and reasoning as `crate::sys::unix`: MAP_ANONYMOUS is not
