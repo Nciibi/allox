@@ -2435,7 +2435,7 @@ unsafe fn debug_validate_free_medium(p: *mut u8, span: *mut SpanMaster) {
 /// chunks reserve nothing, so unlike medium spans there are no per-chunk
 /// bounds, only the whole-span extent) and must not already be on the span
 /// free list. Runs under the big-heap lock.
-#[cfg(all(debug_assertions, unix, feature = "std"))]
+#[cfg(all(debug_assertions, any(unix, windows), feature = "std"))]
 unsafe fn debug_validate_free_big(p: *mut u8, span: *mut BigMaster) {
     use crate::page::BIG_MASTER_SIZE;
     if p.is_null() || span.is_null() {
