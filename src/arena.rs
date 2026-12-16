@@ -29,9 +29,14 @@
 //!   failure, and non-unix targets all degrade to the legacy `sys::map`
 //!   paths. Callers treat null as "unavailable", never as OOM.
 //!
-//! Only compiled on unix with `std` (needs an atomic once-guard; the raw
-//! syscalls are hand-declared so the lib stays dependency-free). Everywhere
-//! else the callers use their legacy paths directly.
+//! Compiled on unix and Windows with `std` (needs an atomic once-guard; the
+//! raw syscalls are hand-declared so the lib stays dependency-free).
+//! Everywhere else the callers use their legacy paths directly. The Windows
+//! backend mirrors the unix one op-for-op: `MEM_RESERVE` for the `PROT_NONE`
+//! reservation, `MEM_COMMIT` for `MAP_FIXED` commits, and the existing
+//! `sys::discard` decommit for release — hole reuse therefore re-commits
+//! (fresh zeros, like every commits) without ever `VirtualFree`-ing inside
+//! the reservation.
 
 use crate::page::{BigMaster, LargeHeader};
 use crate::sys::{discard, Mutex};
