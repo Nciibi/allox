@@ -1,12 +1,14 @@
-//! Virtual-memory arena for 64 KiB-granular commits (unix + `std` only).
+//! Virtual-memory arena for 64 KiB-granular commits (unix and Windows with
+//! `std`; legacy `sys::map` paths elsewhere).
 //!
 //! Reservation/commit split, after mimalloc/glibc: reserve one large
-//! `PROT_NONE` region once per process (virtual address space only — no page
+//! uncommitted region once per process (virtual address space only — no page
 //! tables, no commit charge), then commit slices on demand with a single
-//! `MAP_FIXED` each. A large miss costs 1 VMA write op instead of 3 (mmap +
-//! 2 trim unmaps), alignment is structural (every slice is a 64 KiB multiple
-//! of a 64 KiB-aligned base), and freed slices recycle through size-local
-//! hole stacks with zero syscalls.
+//! `MAP_FIXED` (unix) or `VirtualAlloc(MEM_COMMIT)` (Windows) each. A large
+//! miss costs 1 VMA write op instead of 3 (mmap + 2 trim unmaps), alignment
+//! is structural (every slice is a 64 KiB multiple of a 64 KiB-aligned
+//! base), and freed slices recycle through size-local hole stacks with zero
+//! syscalls.
 //!
 //! Design rules (all load-bearing, all tested):
 //! - The kernel never places third-party mappings inside our live
