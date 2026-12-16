@@ -33,6 +33,38 @@ pub(crate) const REFILL_BATCH: u32 = 64;
 /// `64 classes x CAP x 64 KiB` (~16 MiB).
 const EMPTY_PAGE_CACHE_PER_CLASS: u32 = 4;
 
+/// Process-wide cap on *hot* (still-mapped) retained empty pages/spans
+/// across all tiers. The per-class caps above multiply out to
+/// ~100+ MiB of mapped-but-idle memory in the worst case (13 medium
+/// classes x 8 MiB, big classes similarly); demoting overflow to the cold
+/// tier keeps the virtual reservation for reuse while dropping RSS.
+/// Accounting is cold-path only (park/pop already hold the class lock), so
+/// one relaxed atomic per park/pop costs nothing measurable.
+pub(crate) static HOT_RETAINED_BYTES: AtomicUsize = AtomicUsize::new(0);
+const GLOBAL_HOT_CAP_BYTES: usize = 64 * 1024 * 1024;
+
+/// Try to charge `bytes` against the global hot-retention cap. On failure
+/// the charge is rolled back and the caller demotes to cold/unmap.
+#[inline]
+fn try_retain_hot(bytes: usize) -> bool {
+    let prev = HOT_RETAINED_BYTES.fetch_add(bytes, Ordering::Relaxed);
+    if prev + bytes <= GLOBAL_HOT_CAP_BYTES {
+        true
+    } else {
+        HOT_RETAINED_BYTES.fetch_sub(bytes, Ordering::Relaxed);
+        false
+    }
+}
+
+/// Release a hot-retention charge (saturating: drift must never wrap the
+/// counter to a huge value and disable the cap or panic).
+#[inline]
+fn release_hot(bytes: usize) {
+    let _ = HOT_RETAINED_BYTES.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
+        Some(v.saturating_sub(bytes))
+    });
+}
+
 /// Cold-page array slots per small class. Values (page bases), never
 /// intrusive links: discard zeroes page contents including any link fields
 /// (same lesson as medium spans). 256 × 64 KiB = 16 MiB, matching the byte
