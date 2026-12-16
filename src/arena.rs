@@ -325,32 +325,25 @@ impl Arena {
                     return false;
                 }
             };
-            // SAFETY: NULL hint, anonymous/private, valid length. PROT_NONE
-            // reserves address space without page tables or commit charge.
-            let raw = unsafe {
-                mmap(
-                    ptr::null_mut(),
-                    total,
-                    PROT_NONE,
-                    MAP_PRIVATE | MAP_ANONYMOUS,
-                    -1,
-                    0,
-                ) as usize
-            };
-            if raw == usize::MAX {
+            // SAFETY: NULL hint, anonymous/private, valid length. The
+            // reservation (`PROT_NONE` / `MEM_RESERVE`+`PAGE_NOACCESS`)
+            // costs address space only: no page tables, no commit charge.
+            let raw = unsafe { backend_reserve(total) };
+            if backend_reserve_failed(raw) {
                 self.state.store(2, Ordering::Release);
             } else {
                 let aligned = (raw + ARENA_ALIGN - 1) & !(ARENA_ALIGN - 1);
-                // Trim alignment slack once per process (2 munmaps, ever).
+                // Trim alignment slack once per process (2 unmaps, ever;
+                // a no-op on Windows, whose allocations are 64 KiB-aligned).
                 if aligned != raw {
                     unsafe {
-                        munmap(raw as *mut core::ffi::c_void, aligned - raw);
+                        backend_unreserve(raw, aligned - raw);
                     }
                 }
                 let tail = aligned + self.size;
                 if tail != raw + total {
                     unsafe {
-                        munmap(tail as *mut core::ffi::c_void, raw + total - tail);
+                        backend_unreserve(tail, raw + total - tail);
                     }
                 }
                 self.start.store(aligned, Ordering::Relaxed);
