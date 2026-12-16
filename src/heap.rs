@@ -9,10 +9,10 @@
 
 #[cfg(feature = "telemetry")]
 use crate::classes::TOTAL_CLASSES;
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 use crate::classes::{big_span_pages_for, NUM_BIG};
 use crate::classes::{medium_capacity_for, span_pages_for, NUM_CLASSES, NUM_MEDIUM};
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 use crate::page::BigMaster;
 use crate::page::{
     pop_block, PageHeader, SpanMaster, FLAG_IN_PARTIAL, FLAG_NEEDS_REINIT, FLAG_VIRGIN, PAGE_SIZE,
@@ -55,9 +55,9 @@ pub(crate) static SMALL_MAP_CALLS: AtomicU64 = AtomicU64::new(0);
 pub(crate) static SMALL_UNMAP_CALLS: AtomicU64 = AtomicU64::new(0);
 /// Diagnostic split for big-span takes/disposals (see `__debug_map_split`
 /// extension). Arena targets only (big spans don't exist elsewhere).
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 pub(crate) static BIG_MAP_CALLS: AtomicU64 = AtomicU64::new(0);
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 pub(crate) static BIG_UNMAP_CALLS: AtomicU64 = AtomicU64::new(0);
 
 /// Global telemetry counters, written in batches from thread-local
@@ -336,7 +336,7 @@ unsafe fn act_page_fate(page: *mut PageHeader, fate: PageFate) {
         PageFate::Keep => {}
         PageFate::Cold => {}
         PageFate::Unmap => {
-            #[cfg(all(unix, feature = "std"))]
+            #[cfg(all(any(unix, windows), feature = "std"))]
             {
                 if crate::arena::contains(page.cast::<u8>(), PAGE_SIZE) {
                     crate::arena::release(page.cast::<u8>(), 1);
@@ -829,7 +829,7 @@ unsafe fn mrelease_inner(
             sys::discard(span.cast::<u8>(), span_bytes);
             SpanFate::Keep
         } else {
-            #[cfg(all(unix, feature = "std"))]
+            #[cfg(all(any(unix, windows), feature = "std"))]
             if crate::arena::contains(span.cast::<u8>(), span_bytes) {
                 crate::arena::medium_table_clear(span.cast::<u8>(), (*span).npages);
             }
@@ -851,7 +851,7 @@ unsafe fn mact_fate(base: *mut u8, fate: SpanFate) {
             // balanced); legacy mappings need the true unmap + decrements.
             // Same shape as `crate::unmap_or_return` for large regions, but
             // with the span counter split.
-            #[cfg(all(unix, feature = "std"))]
+            #[cfg(all(any(unix, windows), feature = "std"))]
             {
                 if crate::arena::contains(base, bytes) {
                     crate::arena::release(base, bytes / PAGE_SIZE);
@@ -880,7 +880,7 @@ unsafe fn mact_fate(base: *mut u8, fate: SpanFate) {
 /// mirroring `map_large_region`.
 #[inline]
 unsafe fn map_heap_pages(pages: usize) -> (*mut u8, bool) {
-    #[cfg(all(unix, feature = "std"))]
+    #[cfg(all(any(unix, windows), feature = "std"))]
     {
         debug_assert_eq!(PAGE_SIZE, crate::arena::ARENA_ALIGN);
         let (base, fresh) = crate::arena::commit(pages);
@@ -978,7 +978,7 @@ impl MediumHeap {
             if !raw.is_null() {
                 let span = raw.cast::<SpanMaster>();
                 (*span).init(mclass, pages as u32);
-                #[cfg(all(unix, feature = "std"))]
+                #[cfg(all(any(unix, windows), feature = "std"))]
                 if crate::arena::contains(raw, pages * PAGE_SIZE) {
                     crate::arena::medium_table_set(raw, pages as u32, span);
                 }
@@ -1072,15 +1072,15 @@ pub(crate) static MEDIUM_HEAP: MediumHeap = MediumHeap::new();
 /// Blocks moved from big spans into a thread cache per slow-path take.
 /// Smaller than the medium batch: big blocks are huge (up to 1 MiB), so
 /// 4 per refill already moves ~4 MiB; measure 2/4/8 during tuning.
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 pub(crate) const BIG_REFILL_BATCH: u32 = 4;
 
 /// Fully-freed big spans kept mapped per big class before unmapping.
 /// Byte-scaled like the medium caps (a few big spans hot; spans run to
 /// ~8 MiB, so the count cap alone would retain far too little).
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 const EMPTY_BIG_SPAN_CACHE_PER_CLASS: u32 = 4;
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 const MAX_EMPTY_BIG_SPAN_BYTES_PER_CLASS: usize = 8 * 1024 * 1024;
 /// Cap on cold (discarded-physical, retained-virtual) big-span bytes per
 /// class. Deep on 64-bit where virtual is free (starting values; tune by
@@ -1092,10 +1092,10 @@ const MAX_COLD_BIG_SPAN_BYTES_PER_CLASS: usize = 16 * 1024 * 1024;
 
 /// Cold big-span array slots per class (values, never intrusive links —
 /// same discard lesson as medium spans).
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 const MAX_COLD_BIG_SPAN_SLOTS: usize = 256;
 
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 pub(crate) struct BSpanList {
     /// Partial spans (spare free blocks), doubly linked via prev/next.
     head: *mut BigMaster,
@@ -1115,10 +1115,10 @@ pub(crate) struct BSpanList {
 }
 
 // Raw pointers are only manipulated while holding the enclosing Mutex.
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 unsafe impl Send for BSpanList {}
 
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 impl BSpanList {
     pub(crate) const fn new() -> Self {
         BSpanList {
@@ -1133,12 +1133,12 @@ impl BSpanList {
     }
 }
 
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 pub(crate) struct BigHeap {
     classes: [Mutex<BSpanList>; NUM_BIG],
 }
 
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 unsafe fn blink_partial(list: &mut *mut BigMaster, s: *mut BigMaster) {
     (*s).prev = ptr::null_mut();
     (*s).next = *list;
@@ -1150,7 +1150,7 @@ unsafe fn blink_partial(list: &mut *mut BigMaster, s: *mut BigMaster) {
 }
 
 /// Returns true if the span was linked and has been removed.
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 unsafe fn bunlink_partial(list: &mut *mut BigMaster, s: *mut BigMaster) -> bool {
     if (*s).flags & FLAG_IN_PARTIAL == 0 {
         return false;
@@ -1174,7 +1174,7 @@ unsafe fn bunlink_partial(list: &mut *mut BigMaster, s: *mut BigMaster) -> bool 
 /// Pop up to `cap` blocks from the spans of one partial list. Caller must
 /// hold the class' lock. `*virgin` stays true only if every contributing
 /// span is still OS-zero.
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 unsafe fn bfill_from_list(
     list: &mut *mut BigMaster,
     chain: &mut *mut u8,
@@ -1212,7 +1212,7 @@ unsafe fn bfill_from_list(
 /// Post-lock fate of a released big span: kept (nothing more to do) or
 /// over caps (caller unmaps or parks in arena holes). Cold parking
 /// discards inline (see below).
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 enum BigSpanFate {
     Keep,
     Unmap(usize),
@@ -1224,7 +1224,7 @@ enum BigSpanFate {
 /// hit the hard way), and the side-table clear on Unmap, which also runs
 /// under the lock so no concurrent lookup can observe a parked-then-gone
 /// span (see below).
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 unsafe fn brelease_inner(
     list: &mut BSpanList,
     span: *mut BigMaster,
@@ -1284,7 +1284,7 @@ unsafe fn brelease_inner(
     }
 }
 
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 unsafe fn bact_fate(base: *mut u8, fate: BigSpanFate) {
     match fate {
         BigSpanFate::Keep => {}
@@ -1305,7 +1305,7 @@ unsafe fn bact_fate(base: *mut u8, fate: BigSpanFate) {
     }
 }
 
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 impl BigHeap {
     pub(crate) const fn new() -> Self {
         BigHeap {
@@ -1433,7 +1433,7 @@ impl BigHeap {
     }
 }
 
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 pub(crate) static BIG_HEAP: BigHeap = BigHeap::new();
 
 #[cfg(test)]

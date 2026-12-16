@@ -185,7 +185,7 @@ pub(crate) const fn medium_capacity_legacy_for(block: usize, pages: usize) -> us
     (PAGE_SIZE - MEDIUM_CHUNK_RESERVE) / block + (pages - 1) * ((PAGE_SIZE - SPAN_SUB_SIZE) / block)
 }
 
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 pub(crate) const fn medium_capacity_for(block: usize, pages: usize) -> usize {
     if pages == 0 {
         return 0;
@@ -193,7 +193,7 @@ pub(crate) const fn medium_capacity_for(block: usize, pages: usize) -> usize {
     (pages * PAGE_SIZE - MEDIUM_CHUNK_RESERVE) / block
 }
 
-#[cfg(not(all(unix, feature = "std")))]
+#[cfg(not(all(any(unix, windows), feature = "std")))]
 pub(crate) const fn medium_capacity_for(block: usize, pages: usize) -> usize {
     medium_capacity_legacy_for(block, pages)
 }
@@ -267,15 +267,15 @@ const BIG_MASTER_RESERVE: usize = 48;
 
 /// Largest big block (explicit top class). Requests above this stay on the
 /// large path.
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 pub(crate) const BIG_BLOCK_CAP: usize = 1_048_576;
 
 /// Blocks packed per big span at carve time (same amortization rationale
 /// as `TARGET_BLOCKS_PER_SPAN`; an 8 x 1 MiB span is ~8 MiB).
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 pub(crate) const TARGET_BLOCKS_PER_BIG_SPAN: usize = 8;
 
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 const fn count_big() -> usize {
     let mut n = 0;
     let mut size = medium_step(MAX_MEDIUM_BLOCK);
@@ -294,7 +294,7 @@ const fn count_big() -> usize {
 /// class at exactly BIG_BLOCK_CAP when the chain stops short (same tail
 /// argument as TOP_MEDIUM_BLOCK: without it, requests in
 /// (geo_last, 1_048_576] would fall to the mmap large path).
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 pub(crate) const NUM_BIG: usize = {
     let mut last = medium_step(MAX_MEDIUM_BLOCK);
     let mut size = last;
@@ -313,7 +313,7 @@ pub(crate) const NUM_BIG: usize = {
     }
 };
 
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 const fn build_big() -> [usize; NUM_BIG] {
     let mut table = [0usize; NUM_BIG];
     let mut size = medium_step(MAX_MEDIUM_BLOCK);
@@ -331,17 +331,17 @@ const fn build_big() -> [usize; NUM_BIG] {
     table
 }
 
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 pub(crate) const BIG_CLASSES: [usize; NUM_BIG] = build_big();
 
 /// Largest servable big block (top of the generated table).
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 pub(crate) const MAX_BIG_BLOCK: usize = BIG_CLASSES[NUM_BIG - 1];
 
 /// Span length in 64 KiB pages for a big block size: covers the master
 /// header plus `TARGET_BLOCKS_PER_BIG_SPAN` aggregate blocks. Data chunks
 /// reserve no metadata, so the aggregate capacity check is exact.
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 pub(crate) const fn big_span_pages_for(block: usize) -> usize {
     let need = BIG_MASTER_RESERVE + TARGET_BLOCKS_PER_BIG_SPAN * block;
     // Not `div_ceil`: not const-callable at the 1.79 MSRV.
@@ -353,10 +353,10 @@ pub(crate) const fn big_span_pages_for(block: usize) -> usize {
 /// Direct-mapped size -> big-class table for
 /// `size in (MAX_MEDIUM_BLOCK, MAX_BIG_BLOCK]`, slot
 /// `(size-MAX_MEDIUM_BLOCK-1)/16`.
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 const BIG_LUT_LEN: usize = (MAX_BIG_BLOCK - MAX_MEDIUM_BLOCK) / MIN_ALIGN;
 
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 const fn big_scan(size: usize) -> usize {
     let mut i = 0;
     while i < NUM_BIG - 1 {
@@ -368,7 +368,7 @@ const fn big_scan(size: usize) -> usize {
     NUM_BIG - 1
 }
 
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 const fn build_big_lut() -> [u8; BIG_LUT_LEN + 1] {
     let mut lut = [0u8; BIG_LUT_LEN + 1];
     let mut q = 0;
@@ -379,7 +379,7 @@ const fn build_big_lut() -> [u8; BIG_LUT_LEN + 1] {
     lut
 }
 
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 // The whole point is a compile-time table: a `static` with a runtime-filled
 // `OnceLock` would add a branch to `big_class_for_size`'s hot path.
 #[allow(clippy::large_const_arrays)]
@@ -389,7 +389,7 @@ const BIG_LUT: [u8; BIG_LUT_LEN + 1] = build_big_lut();
 ///
 /// Requires `MAX_MEDIUM_BLOCK < size <= MAX_BIG_BLOCK` (callers route on
 /// the size first; out-of-range inputs saturate instead of trapping).
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 #[inline]
 pub(crate) const fn big_class_for_size(size: usize) -> usize {
     if size <= MAX_MEDIUM_BLOCK || size > MAX_BIG_BLOCK {
@@ -400,11 +400,11 @@ pub(crate) const fn big_class_for_size(size: usize) -> usize {
 }
 
 /// Telemetry dimension: small classes followed by medium classes.
-#[cfg(all(feature = "telemetry", not(all(unix, feature = "std"))))]
+#[cfg(all(feature = "telemetry", not(all(any(unix, windows), feature = "std"))))]
 pub(crate) const TOTAL_CLASSES: usize = NUM_CLASSES + NUM_MEDIUM;
 
 /// Telemetry dimension with big classes appended (arena targets only).
-#[cfg(all(feature = "telemetry", unix, feature = "std"))]
+#[cfg(all(feature = "telemetry", any(unix, windows), feature = "std"))]
 pub(crate) const TOTAL_CLASSES: usize = NUM_CLASSES + NUM_MEDIUM + NUM_BIG;
 
 #[cfg(test)]
@@ -491,7 +491,7 @@ mod tests {
                     pages
                 );
             }
-            let expected = if cfg!(all(unix, feature = "std")) {
+            let expected = if cfg!(all(any(unix, windows), feature = "std")) {
                 (pages * PAGE_SIZE - MEDIUM_CHUNK_RESERVE) / b
             } else {
                 (PAGE_SIZE - MEDIUM_CHUNK_RESERVE) / b
@@ -508,7 +508,7 @@ mod tests {
         }
     }
 
-    #[cfg(all(unix, feature = "std"))]
+    #[cfg(all(any(unix, windows), feature = "std"))]
     #[test]
     // Constant-valued tripwires on the generated big table; see
     // `medium_tables_cover_range_with_bound`.

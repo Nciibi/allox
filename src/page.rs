@@ -4,7 +4,7 @@
 
 use crate::classes::CLASSES;
 use crate::classes::{medium_capacity_for, medium_capacity_legacy_for, MEDIUM_CLASSES, NUM_MEDIUM};
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 use crate::classes::{BIG_CLASSES, NUM_BIG};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
@@ -23,7 +23,7 @@ pub(crate) const SPAN_SUBMAGIC: u64 = 0xA110_CCA7_5EED_5A12;
 /// (non-first units) carry NO headers — blocks run contiguously across
 /// chunk boundaries — so lookup goes through the arena side table, never
 /// through masking (see DESIGN_SPANS_BIG.md).
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 pub(crate) const BIGMAGIC: u64 = 0x0A11_0CCA_7B16_5A13;
 /// Marks memory at a 64 KiB boundary as a large, directly mapped region.
 pub(crate) const LARGE_MAGIC: u64 = 0x00B1_0C5A_6E0F_F1CE;
@@ -162,7 +162,7 @@ impl SpanMaster {
     /// all dispatch paths so this never misclassifies small blocks.
     #[inline]
     pub(crate) unsafe fn of(p: *mut u8) -> *mut SpanMaster {
-        #[cfg(all(unix, feature = "std"))]
+        #[cfg(all(any(unix, windows), feature = "std"))]
         if crate::arena::contains(p, 1) {
             return crate::arena::medium_table_get(p);
         }
@@ -182,9 +182,9 @@ impl SpanMaster {
         debug_assert!(mclass < NUM_MEDIUM);
         let block_size = MEDIUM_CLASSES[mclass];
         let base = self as *mut _ as usize;
-        #[cfg(all(unix, feature = "std"))]
+        #[cfg(all(any(unix, windows), feature = "std"))]
         let arena_owned = crate::arena::contains(base as *mut u8, npages as usize * PAGE_SIZE);
-        #[cfg(not(all(unix, feature = "std")))]
+        #[cfg(not(all(any(unix, windows), feature = "std")))]
         let arena_owned = false;
         let mut head: *mut u8 = ptr::null_mut();
         let mut count = 0u32;
@@ -275,7 +275,7 @@ impl SpanMaster {
 
 // magic + prev + next + free_head + free_count/used + bclass/flags +
 // npages/owner = 56 bytes, padded by align(16) to 64 (same as SpanMaster).
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 #[repr(C, align(16))]
 pub(crate) struct BigMaster {
     pub(crate) magic: u64,
@@ -294,10 +294,10 @@ pub(crate) struct BigMaster {
     pub(crate) owner: AtomicU32,
 }
 
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 pub(crate) const BIG_MASTER_SIZE: usize = core::mem::size_of::<BigMaster>();
 
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 impl BigMaster {
     /// Carve freshly mapped `npages` pages (base 64 KiB-aligned) into a full
     /// free list of big-`bclass` blocks, packed contiguously from just past

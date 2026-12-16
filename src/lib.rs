@@ -31,7 +31,7 @@
 #![allow(clippy::missing_safety_doc)]
 
 /// Virtual-memory arena (unix + `std` only; legacy paths elsewhere).
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 mod arena;
 mod cache;
 mod classes;
@@ -42,17 +42,17 @@ mod page;
 mod sys;
 mod thread_exit;
 
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 use crate::classes::{big_class_for_size, MAX_BIG_BLOCK};
 use crate::classes::{
     class_for_size, medium_class_for_size, MAX_MEDIUM_BLOCK, MAX_SMALL_SIZE, MIN_ALIGN,
 };
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 use crate::page::BigMaster;
 use crate::page::{align_up, LargeHeader, SpanMaster, LARGE_HEADER_SIZE, LARGE_MAGIC, PAGE_MASK};
 use core::alloc::GlobalAlloc;
 use core::ptr;
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 use heap::BIG_HEAP;
 use heap::{HEAP, MEDIUM_HEAP};
 
@@ -289,7 +289,7 @@ unsafe fn take_one_medium(mclass: usize) -> (*mut u8, bool) {
     (first, virgin)
 }
 
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 unsafe fn take_one_big(bclass: usize) -> (*mut u8, bool) {
     let (chain, count, virgin) = BIG_HEAP.take_blocks(bclass);
     if chain.is_null() {
@@ -414,12 +414,12 @@ unsafe fn dealloc_medium(p: *mut u8, span: *mut SpanMaster) {
 /// Big-span allocate: arena side-table spans past the chunk cap. Null means
 /// the arena is unavailable — callers fall back to the large path (big
 /// spans exist only in the arena, so there is no legacy-mapped form).
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 unsafe fn alloc_big(bclass: usize) -> *mut u8 {
     with_cache(|c| c.alloc_big(bclass), || take_one_big(bclass).0)
 }
 
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 unsafe fn dealloc_big(p: *mut u8, span: *mut BigMaster) {
     with_cache(
         |c| c.dealloc_big(p, span),
@@ -720,7 +720,7 @@ unsafe fn alloc_large(size: usize, align: usize) -> *mut u8 {
 
 #[inline]
 pub(crate) unsafe fn map_large_region(mapped: usize) -> (*mut u8, bool) {
-    #[cfg(all(unix, feature = "std"))]
+    #[cfg(all(any(unix, windows), feature = "std"))]
     {
         let (base, fresh) = crate::arena::commit(mapped / page::PAGE_SIZE);
         if !base.is_null() {
@@ -747,7 +747,7 @@ pub(crate) unsafe fn map_large_region(mapped: usize) -> (*mut u8, bool) {
 /// re-entering the thread cache (see `cache::flush_all`).
 #[inline]
 pub(crate) unsafe fn unmap_or_return(base: *mut u8, mapped: usize) -> bool {
-    #[cfg(all(unix, feature = "std"))]
+    #[cfg(all(any(unix, windows), feature = "std"))]
     {
         if crate::arena::contains(base, mapped) {
             crate::arena::release(base, mapped / page::PAGE_SIZE);
@@ -886,7 +886,7 @@ unsafe fn legacy_large_contains(p: *mut u8) -> bool {
 }
 
 unsafe fn large_region_known(p: *mut u8) -> bool {
-    #[cfg(all(unix, feature = "std"))]
+    #[cfg(all(any(unix, windows), feature = "std"))]
     if crate::arena::contains(p, 1) {
         return !crate::arena::large_table_get(p).is_null();
     }
@@ -894,7 +894,7 @@ unsafe fn large_region_known(p: *mut u8) -> bool {
 }
 
 unsafe fn register_large_region(_base: *mut u8, _mapped: usize, hdr: *mut LargeHeader) {
-    #[cfg(all(unix, feature = "std"))]
+    #[cfg(all(any(unix, windows), feature = "std"))]
     if crate::arena::contains(_base, _mapped) {
         crate::arena::large_table_set(_base, (_mapped / page::PAGE_SIZE) as u32, hdr);
         return;
@@ -903,7 +903,7 @@ unsafe fn register_large_region(_base: *mut u8, _mapped: usize, hdr: *mut LargeH
 }
 
 unsafe fn unregister_large_region(_base: *mut u8, _mapped: usize, hdr: *mut LargeHeader) {
-    #[cfg(all(unix, feature = "std"))]
+    #[cfg(all(any(unix, windows), feature = "std"))]
     if crate::arena::contains(_base, _mapped) {
         crate::arena::large_table_clear(_base, (_mapped / page::PAGE_SIZE) as u32);
         return;
@@ -1055,10 +1055,10 @@ fn note_large_growth(old_size: usize, new_size: usize) {
     heap::TELEMETRY.peak_live_bytes.fetch_max(live, Relaxed);
 }
 
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 #[inline]
 unsafe fn try_grow_large_frontier(p: *mut u8, size: usize) -> bool {
-    #[cfg(all(unix, feature = "std"))]
+    #[cfg(all(any(unix, windows), feature = "std"))]
     {
         if !crate::arena::contains(p, 1) || !large_region_known(p) {
             return false;
@@ -1117,7 +1117,7 @@ unsafe fn try_grow_large_frontier(p: *mut u8, size: usize) -> bool {
         note_large_growth(old_requested, size);
         true
     }
-    #[cfg(not(all(unix, feature = "std")))]
+    #[cfg(not(all(any(unix, windows), feature = "std")))]
     {
         let _ = (p, size);
         false
@@ -1128,7 +1128,7 @@ unsafe fn try_grow_large_frontier(p: *mut u8, size: usize) -> bool {
 /// legacy mmap path) in the calling thread's batched counters. Falls back to
 /// a direct counter only when there is no thread cache to batch into, which
 /// is the cold no_std case.
-#[cfg(all(feature = "telemetry", unix, feature = "std"))]
+#[cfg(all(feature = "telemetry", any(unix, windows), feature = "std"))]
 #[inline]
 fn note_arena_event(park: bool) {
     with_cache(|cache| cache.note_arena_event(park), || ());
@@ -1165,7 +1165,7 @@ fn note_realloc(copied: usize, promoted: bool) {
 /// of the size it is being grown to. The big chain tops out at
 /// `MAX_BIG_BLOCK`, so any first growth into the upper half of the big range
 /// reserves the whole cap and never needs a second relocation.
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 const BIG_GROW_SLACK_FACTOR: usize = 8;
 
 /// Growable-extent promotion for packed big blocks (arena targets).
@@ -1182,7 +1182,7 @@ const BIG_GROW_SLACK_FACTOR: usize = 8;
 /// write), so RSS still tracks live demand. It is bounded to
 /// `BIG_GROW_SLACK_FACTOR` x the new size and never exceeds the big cap, and
 /// any failure falls back to the ordinary alloc-copy-free path.
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 #[inline]
 unsafe fn try_promote_big_grow(p: *mut u8, new_size: usize, align: usize) -> Option<*mut u8> {
     if !crate::arena::contains(p, 1) {
@@ -1345,9 +1345,9 @@ fn corrupt_pointer() -> ! {
 /// (`alloc_tiered`, `dealloc_tiered`, `alloc_zeroed_impl`) with the threshold
 /// varying by cfg. A disagreement between them is not a compile error, just a
 /// block freed into the wrong heap.
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 const MAX_PACKED_BLOCK: usize = MAX_BIG_BLOCK;
-#[cfg(not(all(unix, feature = "std")))]
+#[cfg(not(all(any(unix, windows), feature = "std")))]
 const MAX_PACKED_BLOCK: usize = MAX_MEDIUM_BLOCK;
 
 /// Must this `(size, align)` be served by the large-region path?
@@ -1380,7 +1380,7 @@ unsafe fn alloc_tiered(size: usize, align: usize) -> *mut u8 {
     // Big spans exist only in the arena (unix + std): elsewhere sizes past
     // the medium cap route straight to large, and the big machinery below
     // doesn't exist (gated out, so no dead code either).
-    #[cfg(all(unix, feature = "std"))]
+    #[cfg(all(any(unix, windows), feature = "std"))]
     {
         if needs_large(size, align) {
             return alloc_large(size, align);
@@ -1395,7 +1395,7 @@ unsafe fn alloc_tiered(size: usize, align: usize) -> *mut u8 {
             return p;
         }
     }
-    #[cfg(not(all(unix, feature = "std")))]
+    #[cfg(not(all(any(unix, windows), feature = "std")))]
     {
         if needs_large(size, align) {
             return alloc_large(size, align);
@@ -1448,7 +1448,7 @@ unsafe fn alloc_zeroed_impl(size: usize, align: usize) -> *mut u8 {
         zero_large_allocation(p, size, known_zeroed);
         return p;
     }
-    #[cfg(all(unix, feature = "std"))]
+    #[cfg(all(any(unix, windows), feature = "std"))]
     if size > MAX_MEDIUM_BLOCK {
         let bclass = big_class_for_size(size);
         let (p, virgin) = with_cache(|c| c.alloc_big_zeroed(bclass), || take_one_big(bclass));
@@ -1544,7 +1544,7 @@ unsafe fn dealloc_impl(p: *mut u8) {
     if (p as usize) < LARGE_HEADER_SIZE {
         corrupt_pointer();
     }
-    #[cfg(all(unix, feature = "std"))]
+    #[cfg(all(any(unix, windows), feature = "std"))]
     if crate::arena::contains(p, 1) {
         let large = crate::arena::large_table_get(p);
         if !large.is_null() {
@@ -1647,7 +1647,7 @@ unsafe fn dealloc_tiered(p: *mut u8, size: usize, align: usize) {
         free_large(p);
         return;
     }
-    #[cfg(all(unix, feature = "std"))]
+    #[cfg(all(any(unix, windows), feature = "std"))]
     if size > MAX_MEDIUM_BLOCK {
         if !crate::arena::contains(p, 1) {
             #[cfg(debug_assertions)]
@@ -1781,7 +1781,7 @@ unsafe fn realloc_slow(p: *mut u8, layout: core::alloc::Layout, new_size: usize)
     // Big same-class resize is identity too (big spans never move;
     // arena targets only — elsewhere these sizes are large-routed and
     // never reach here as big).
-    #[cfg(all(unix, feature = "std"))]
+    #[cfg(all(any(unix, windows), feature = "std"))]
     if !p.is_null()
         && layout.align() <= MIN_ALIGN
         && layout.size() > MAX_MEDIUM_BLOCK
@@ -1799,7 +1799,7 @@ unsafe fn realloc_slow(p: *mut u8, layout: core::alloc::Layout, new_size: usize)
     //    in the big range: grow it in place inside its reserve.
     // Arena targets only; elsewhere these sizes are large-routed and the
     // frontier path below handles them.
-    #[cfg(all(unix, feature = "std"))]
+    #[cfg(all(any(unix, windows), feature = "std"))]
     if !p.is_null()
         && layout.align() <= MIN_ALIGN
         && layout.size() > MAX_MEDIUM_BLOCK
@@ -1814,7 +1814,7 @@ unsafe fn realloc_slow(p: *mut u8, layout: core::alloc::Layout, new_size: usize)
             return p;
         }
     }
-    #[cfg(all(unix, feature = "std"))]
+    #[cfg(all(any(unix, windows), feature = "std"))]
     if !p.is_null()
         && (layout.align() > MIN_ALIGN || layout.size() > MAX_BIG_BLOCK)
         && try_grow_large_frontier(p, new_size)
@@ -1892,17 +1892,17 @@ pub unsafe fn realloc(p: *mut u8, size: usize) -> *mut u8 {
     // Large-offset check first (fault-safe for every live pointer; masked
     // reads can dangle outside unaligned large regions — see dealloc_impl).
     // Large resizes always go alloc-copy-free below via usable_size.
-    #[cfg(all(unix, feature = "std"))]
+    #[cfg(all(any(unix, windows), feature = "std"))]
     let old_arena = crate::arena::contains(p, 1);
-    #[cfg(all(unix, feature = "std"))]
+    #[cfg(all(any(unix, windows), feature = "std"))]
     let old_large_ok = if old_arena {
         !crate::arena::large_table_get(p).is_null()
     } else {
         legacy_large_contains(p)
     };
-    #[cfg(not(all(unix, feature = "std")))]
+    #[cfg(not(all(any(unix, windows), feature = "std")))]
     let old_large_ok = legacy_large_contains(p);
-    #[cfg(all(unix, feature = "std"))]
+    #[cfg(all(any(unix, windows), feature = "std"))]
     let old_big: Option<*mut u8> = if old_arena {
         let big = crate::arena::big_table_get(p);
         if !big.is_null() {
@@ -1917,9 +1917,9 @@ pub unsafe fn realloc(p: *mut u8, size: usize) -> *mut u8 {
     } else {
         None
     };
-    #[cfg(not(all(unix, feature = "std")))]
+    #[cfg(not(all(any(unix, windows), feature = "std")))]
     let old_big: Option<*mut u8> = None;
-    #[cfg(all(unix, feature = "std"))]
+    #[cfg(all(any(unix, windows), feature = "std"))]
     let old_medium: Option<*mut u8> = if old_arena {
         let medium = crate::arena::medium_table_get(p);
         if !medium.is_null() {
@@ -1934,10 +1934,10 @@ pub unsafe fn realloc(p: *mut u8, size: usize) -> *mut u8 {
     } else {
         None
     };
-    #[cfg(not(all(unix, feature = "std")))]
+    #[cfg(not(all(any(unix, windows), feature = "std")))]
     let old_medium: Option<*mut u8> = None;
 
-    #[cfg(all(unix, feature = "std"))]
+    #[cfg(all(any(unix, windows), feature = "std"))]
     if old_large_ok && old_arena && try_grow_large_frontier(p, size) {
         return p;
     }
@@ -1966,7 +1966,7 @@ pub unsafe fn realloc(p: *mut u8, size: usize) -> *mut u8 {
             }
         }
     }
-    #[cfg(all(unix, feature = "std"))]
+    #[cfg(all(any(unix, windows), feature = "std"))]
     if let Some(big) = old_big {
         if size != 0 {
             let big = big.cast::<BigMaster>();
@@ -1986,7 +1986,7 @@ pub unsafe fn realloc(p: *mut u8, size: usize) -> *mut u8 {
             }
         }
     }
-    #[cfg(all(unix, feature = "std"))]
+    #[cfg(all(any(unix, windows), feature = "std"))]
     if let Some(medium) = old_medium {
         if size != 0 {
             let medium = medium.cast::<SpanMaster>();
@@ -2050,7 +2050,7 @@ pub unsafe fn usable_size(p: *mut u8) -> usize {
     if (p as usize) < LARGE_HEADER_SIZE {
         return 0;
     }
-    #[cfg(all(unix, feature = "std"))]
+    #[cfg(all(any(unix, windows), feature = "std"))]
     if crate::arena::contains(p, 1) {
         let large = crate::arena::large_table_get(p);
         if !large.is_null() {
@@ -2147,16 +2147,16 @@ pub fn __debug_exit_flush_count() -> u64 {
 #[doc(hidden)]
 pub fn __debug_map_split() -> (u64, u64, u64, u64, u64, u64, u64, u64) {
     use core::sync::atomic::Ordering::Relaxed;
-    #[cfg(all(unix, feature = "std"))]
+    #[cfg(all(any(unix, windows), feature = "std"))]
     let (acommits, areuses, _) = crate::arena::stats();
-    #[cfg(not(all(unix, feature = "std")))]
+    #[cfg(not(all(any(unix, windows), feature = "std")))]
     let (acommits, areuses) = (0, 0);
-    #[cfg(all(unix, feature = "std"))]
+    #[cfg(all(any(unix, windows), feature = "std"))]
     let (big_maps, big_unmaps) = (
         heap::BIG_MAP_CALLS.load(Relaxed),
         heap::BIG_UNMAP_CALLS.load(Relaxed),
     );
-    #[cfg(not(all(unix, feature = "std")))]
+    #[cfg(not(all(any(unix, windows), feature = "std")))]
     let (big_maps, big_unmaps) = (0, 0);
     (
         heap::SPAN_MAP_CALLS.load(Relaxed),
@@ -2177,12 +2177,12 @@ pub fn __debug_map_split() -> (u64, u64, u64, u64, u64, u64, u64, u64) {
 /// Hidden: not semver-covered, may change or vanish.
 #[doc(hidden)]
 pub fn __debug_arena_detail() -> (u64, u64) {
-    #[cfg(all(unix, feature = "std"))]
+    #[cfg(all(any(unix, windows), feature = "std"))]
     {
         let (_, _, abandoned) = crate::arena::stats();
         (abandoned, crate::arena::high_water())
     }
-    #[cfg(not(all(unix, feature = "std")))]
+    #[cfg(not(all(any(unix, windows), feature = "std")))]
     {
         (0, 0)
     }
@@ -2190,11 +2190,11 @@ pub fn __debug_arena_detail() -> (u64, u64) {
 
 #[doc(hidden)]
 pub fn __debug_arena_hole_stats() -> (u64, u64, u64, u64) {
-    #[cfg(all(unix, feature = "std"))]
+    #[cfg(all(any(unix, windows), feature = "std"))]
     {
         crate::arena::hole_stats()
     }
-    #[cfg(not(all(unix, feature = "std")))]
+    #[cfg(not(all(any(unix, windows), feature = "std")))]
     {
         (0, 0, 0, 0)
     }
@@ -2510,7 +2510,7 @@ mod counter_wiring_tests {
         // Arena counters are batched per thread like the rest.
         flush_current_thread();
         let after = volume();
-        #[cfg(all(unix, feature = "std"))]
+        #[cfg(all(any(unix, windows), feature = "std"))]
         {
             assert!(
                 after.arena_parks > before.arena_parks,
@@ -2817,7 +2817,7 @@ mod header_probe_tests {
         );
     }
 
-    #[cfg(all(unix, feature = "std"))]
+    #[cfg(all(any(unix, windows), feature = "std"))]
     #[test]
     fn layout_dealloc_accepts_legacy_large_region() {
         unsafe {
@@ -2848,7 +2848,7 @@ mod header_probe_tests {
             assert!(!span.is_null());
             MEDIUM_HEAP.release_blocks(mclass, span, p, p, 1);
 
-            #[cfg(all(unix, feature = "std"))]
+            #[cfg(all(any(unix, windows), feature = "std"))]
             {
                 let bclass = big_class_for_size(MAX_MEDIUM_BLOCK + 1);
                 let (p, _) = take_one_big(bclass);

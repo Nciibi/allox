@@ -12,15 +12,15 @@
 
 #[cfg(feature = "telemetry")]
 use crate::classes::TOTAL_CLASSES;
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 use crate::classes::{BIG_CLASSES, NUM_BIG};
 use crate::classes::{MEDIUM_CLASSES, NUM_MEDIUM};
 
 use crate::classes::{CLASSES_RUNTIME, NUM_CLASSES};
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 use crate::heap::BIG_HEAP;
 use crate::heap::{PageReleaseChunk, ReleaseChunk, MEDIUM_HEAP, REFILL_BATCH};
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 use crate::page::BigMaster;
 use crate::page::{pop_block, push_block, PageHeader, SpanMaster};
 #[cfg(all(feature = "std", any(unix, windows)))]
@@ -111,7 +111,7 @@ struct MGroup {
 }
 
 /// One span's share of a big flush chunk (mirrors [`MGroup`]).
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 #[derive(Clone, Copy)]
 struct BGroup {
     master: *mut BigMaster,
@@ -201,7 +201,7 @@ impl ActiveMedium {
     }
 }
 
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 #[derive(Clone, Copy)]
 struct ActiveBig {
     span: *mut BigMaster,
@@ -212,7 +212,7 @@ struct ActiveBig {
     virgin: u32,
 }
 
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 impl ActiveBig {
     const fn empty() -> Self {
         Self {
@@ -247,11 +247,11 @@ pub(crate) struct ThreadCache {
     mactive: [ActiveMedium; NUM_MEDIUM],
     /// Big bins (whole spans past the chunk cap), same discipline. Arena
     /// targets only (big spans don't exist elsewhere).
-    #[cfg(all(unix, feature = "std"))]
+    #[cfg(all(any(unix, windows), feature = "std"))]
     bigbins: [Bin; NUM_BIG],
-    #[cfg(all(unix, feature = "std"))]
+    #[cfg(all(any(unix, windows), feature = "std"))]
     bvirgin: [u32; NUM_BIG],
-    #[cfg(all(unix, feature = "std"))]
+    #[cfg(all(any(unix, windows), feature = "std"))]
     bactive: [ActiveBig; NUM_BIG],
     /// Whether this thread armed the OS thread-exit flush. Set once after
     /// the hook is installed; fast paths only check the flag.
@@ -479,14 +479,14 @@ impl ThreadCache {
             }; NUM_MEDIUM],
             mvirgin: [0; NUM_MEDIUM],
             mactive: [ActiveMedium::empty(); NUM_MEDIUM],
-            #[cfg(all(unix, feature = "std"))]
+            #[cfg(all(any(unix, windows), feature = "std"))]
             bigbins: [Bin {
                 head: ptr::null_mut(),
                 len: 0,
             }; NUM_BIG],
-            #[cfg(all(unix, feature = "std"))]
+            #[cfg(all(any(unix, windows), feature = "std"))]
             bvirgin: [0; NUM_BIG],
-            #[cfg(all(unix, feature = "std"))]
+            #[cfg(all(any(unix, windows), feature = "std"))]
             bactive: [ActiveBig::empty(); NUM_BIG],
             exit_armed: false,
             retired_reclaimed: false,
@@ -686,7 +686,7 @@ impl ThreadCache {
     }
 
     #[inline]
-    #[cfg(all(feature = "telemetry", unix, feature = "std"))]
+    #[cfg(all(feature = "telemetry", any(unix, windows), feature = "std"))]
     fn note_alloc_big(&mut self, bclass: usize) {
         self.pending.ops += 1;
         self.pending.allocs += 1;
@@ -698,7 +698,7 @@ impl ThreadCache {
     }
 
     #[inline]
-    #[cfg(all(feature = "telemetry", unix, feature = "std"))]
+    #[cfg(all(feature = "telemetry", any(unix, windows), feature = "std"))]
     fn note_free_big(&mut self, bclass: usize) {
         self.pending.ops += 1;
         self.pending.frees += 1;
@@ -874,14 +874,14 @@ impl ThreadCache {
             medium += self.mactive[mclass].len as usize * size;
             medium += self.mbins[mclass].len as usize * size;
         }
-        #[cfg(all(unix, feature = "std"))]
+        #[cfg(all(any(unix, windows), feature = "std"))]
         let mut big = 0usize;
-        #[cfg(all(unix, feature = "std"))]
+        #[cfg(all(any(unix, windows), feature = "std"))]
         for (bclass, size) in BIG_CLASSES.iter().enumerate() {
             big += self.bactive[bclass].len as usize * size;
             big += self.bigbins[bclass].len as usize * size;
         }
-        #[cfg(not(all(unix, feature = "std")))]
+        #[cfg(not(all(any(unix, windows), feature = "std")))]
         let big = 0usize;
         medium + big
     }
@@ -1382,7 +1382,7 @@ impl ThreadCache {
         }
     }
 
-    #[cfg(all(unix, feature = "std"))]
+    #[cfg(all(any(unix, windows), feature = "std"))]
     #[inline]
     unsafe fn active_big_alloc(&mut self, bclass: usize) -> (*mut u8, bool) {
         let block_size = BIG_CLASSES[bclass];
@@ -1408,7 +1408,7 @@ impl ThreadCache {
         (p, zeroed)
     }
 
-    #[cfg(all(unix, feature = "std"))]
+    #[cfg(all(any(unix, windows), feature = "std"))]
     #[inline]
     fn active_big_contains(&self, p: *mut u8, bclass: usize, span: *mut BigMaster) -> bool {
         let active = &self.bactive[bclass];
@@ -1418,7 +1418,7 @@ impl ThreadCache {
             && (p as usize) < active.end
     }
 
-    #[cfg(all(unix, feature = "std"))]
+    #[cfg(all(any(unix, windows), feature = "std"))]
     #[inline]
     unsafe fn active_big_dealloc(&mut self, p: *mut u8, bclass: usize) {
         let active = &mut self.bactive[bclass];
@@ -1428,12 +1428,12 @@ impl ThreadCache {
 
     /// Big fast-path allocation. Returns null when the arena is unavailable
     /// (callers fall back to the large path) or on OS exhaustion.
-    #[cfg(all(unix, feature = "std"))]
+    #[cfg(all(any(unix, windows), feature = "std"))]
     #[inline]
     pub(crate) unsafe fn alloc_big(&mut self, bclass: usize) -> *mut u8 {
         let (p, _) = self.active_big_alloc(bclass);
         if !p.is_null() {
-            #[cfg(all(feature = "telemetry", unix, feature = "std"))]
+            #[cfg(all(feature = "telemetry", any(unix, windows), feature = "std"))]
             self.note_alloc_big(bclass);
             return p;
         }
@@ -1446,12 +1446,12 @@ impl ThreadCache {
             if below < self.bvirgin[bclass] {
                 self.bvirgin[bclass] -= 1;
             }
-            #[cfg(all(feature = "telemetry", unix, feature = "std"))]
+            #[cfg(all(feature = "telemetry", any(unix, windows), feature = "std"))]
             self.note_alloc_big(bclass);
             return p;
         }
         let (p, _) = self.bigrefill(bclass);
-        #[cfg(all(feature = "telemetry", unix, feature = "std"))]
+        #[cfg(all(feature = "telemetry", any(unix, windows), feature = "std"))]
         if !p.is_null() {
             self.note_alloc_big(bclass);
         }
@@ -1459,12 +1459,12 @@ impl ThreadCache {
     }
 
     /// Big allocation reporting OS-zero status for `alloc_zeroed`.
-    #[cfg(all(unix, feature = "std"))]
+    #[cfg(all(any(unix, windows), feature = "std"))]
     #[inline]
     pub(crate) unsafe fn alloc_big_zeroed(&mut self, bclass: usize) -> (*mut u8, bool) {
         let (p, zeroed) = self.active_big_alloc(bclass);
         if !p.is_null() {
-            #[cfg(all(feature = "telemetry", unix, feature = "std"))]
+            #[cfg(all(feature = "telemetry", any(unix, windows), feature = "std"))]
             self.note_alloc_big(bclass);
             return (p, zeroed);
         }
@@ -1478,12 +1478,12 @@ impl ThreadCache {
             if zeroed {
                 self.bvirgin[bclass] -= 1;
             }
-            #[cfg(all(feature = "telemetry", unix, feature = "std"))]
+            #[cfg(all(feature = "telemetry", any(unix, windows), feature = "std"))]
             self.note_alloc_big(bclass);
             return (p, zeroed);
         }
         let r = self.bigrefill(bclass);
-        #[cfg(all(feature = "telemetry", unix, feature = "std"))]
+        #[cfg(all(feature = "telemetry", any(unix, windows), feature = "std"))]
         if !r.0.is_null() {
             self.note_alloc_big(bclass);
         }
@@ -1493,7 +1493,7 @@ impl ThreadCache {
     /// Big slow path: pull one span's worth of blocks from the heap.
     /// Null means arena-unavailable or exhausted (caller routes large).
     /// Out of line for the same reason as [`Self::refill`].
-    #[cfg(all(unix, feature = "std"))]
+    #[cfg(all(any(unix, windows), feature = "std"))]
     #[inline(never)]
     unsafe fn bigrefill(&mut self, bclass: usize) -> (*mut u8, bool) {
         self.arm_exit_hook();
@@ -1580,7 +1580,7 @@ impl ThreadCache {
         (first, virgin)
     }
 
-    #[cfg(all(unix, feature = "std"))]
+    #[cfg(all(any(unix, windows), feature = "std"))]
     #[inline]
     pub(crate) unsafe fn dealloc_big(&mut self, p: *mut u8, span: *mut BigMaster) {
         self.arm_exit_hook();
@@ -1606,7 +1606,7 @@ impl ThreadCache {
                 note_diag!(self, remote_frees, 1);
                 self.foreign_bytes += BIG_CLASSES[bclass];
             }
-            #[cfg(all(feature = "telemetry", unix, feature = "std"))]
+            #[cfg(all(feature = "telemetry", any(unix, windows), feature = "std"))]
             self.note_free_big(bclass);
             if self.should_shed() {
                 self.shed();
@@ -1623,7 +1623,7 @@ impl ThreadCache {
             note_diag!(self, remote_frees, 1);
             self.foreign_bytes += BIG_CLASSES[bclass];
         }
-        #[cfg(all(feature = "telemetry", unix, feature = "std"))]
+        #[cfg(all(feature = "telemetry", any(unix, windows), feature = "std"))]
         self.note_free_big(bclass);
         if self.should_shed() {
             self.shed();
@@ -1766,11 +1766,11 @@ impl ThreadCache {
                     mbest = mclass;
                 }
             }
-            #[cfg(all(unix, feature = "std"))]
+            #[cfg(all(any(unix, windows), feature = "std"))]
             let mut active_bbest = usize::MAX;
-            #[cfg(all(unix, feature = "std"))]
+            #[cfg(all(any(unix, windows), feature = "std"))]
             let mut active_bbest_bytes = 0usize;
-            #[cfg(all(unix, feature = "std"))]
+            #[cfg(all(any(unix, windows), feature = "std"))]
             for (bclass, size) in BIG_CLASSES.iter().enumerate() {
                 let active_bytes = self.bactive[bclass].len as usize * size;
                 if self.bactive[bclass].len > 0 && active_bytes > active_bbest_bytes {
@@ -1778,17 +1778,17 @@ impl ThreadCache {
                     active_bbest = bclass;
                 }
             }
-            #[cfg(all(unix, feature = "std"))]
+            #[cfg(all(any(unix, windows), feature = "std"))]
             if active_bbest != usize::MAX {
                 self.flush_active_big(active_bbest);
                 continue;
             }
             // Big bins outrank medium the same way (arena targets only).
-            #[cfg(all(unix, feature = "std"))]
+            #[cfg(all(any(unix, windows), feature = "std"))]
             let mut bbest = usize::MAX;
-            #[cfg(all(unix, feature = "std"))]
+            #[cfg(all(any(unix, windows), feature = "std"))]
             let mut bbest_bytes = 0usize;
-            #[cfg(all(unix, feature = "std"))]
+            #[cfg(all(any(unix, windows), feature = "std"))]
             for (bclass, size) in BIG_CLASSES.iter().enumerate() {
                 let bin_bytes = self.bigbins[bclass].len as usize * size;
                 if self.bigbins[bclass].len > 0 && bin_bytes > bbest_bytes {
@@ -1796,7 +1796,7 @@ impl ThreadCache {
                     bbest = bclass;
                 }
             }
-            #[cfg(all(unix, feature = "std"))]
+            #[cfg(all(any(unix, windows), feature = "std"))]
             if bbest != usize::MAX && bbest_bytes > mbest_bytes {
                 let len = self.bigbins[bbest].len;
                 self.flush_bbin(bbest, len / 2);
@@ -2064,7 +2064,7 @@ impl ThreadCache {
         note_diag!(self, flush_blocks, flushed);
     }
 
-    #[cfg(all(unix, feature = "std"))]
+    #[cfg(all(any(unix, windows), feature = "std"))]
     unsafe fn flush_active_big(&mut self, bclass: usize) {
         let block_size = BIG_CLASSES[bclass];
         let (span, head, len) = {
@@ -2092,7 +2092,7 @@ impl ThreadCache {
     /// blocks to their owning spans grouped by master (one heap lock per span
     /// per chunk). Owning spans come from the arena side table (data chunks
     /// carry no headers to mask).
-    #[cfg(all(unix, feature = "std"))]
+    #[cfg(all(any(unix, windows), feature = "std"))]
     unsafe fn flush_bbin(&mut self, bclass: usize, floor_blocks: u32) {
         const BFLUSH_CHUNK: u32 = 64;
         const MAX_BFLUSH_GROUPS: usize = BFLUSH_CHUNK as usize + 4;
@@ -2193,7 +2193,7 @@ impl ThreadCache {
                 self.flush_mbin(mclass, 0);
             }
         }
-        #[cfg(all(unix, feature = "std"))]
+        #[cfg(all(any(unix, windows), feature = "std"))]
         for bclass in 0..NUM_BIG {
             if !self.bactive[bclass].head.is_null() {
                 self.flush_active_big(bclass);
@@ -2213,7 +2213,7 @@ impl ThreadCache {
         }
         self.mvirgin = [0; NUM_MEDIUM];
         self.mactive = [ActiveMedium::empty(); NUM_MEDIUM];
-        #[cfg(all(unix, feature = "std"))]
+        #[cfg(all(any(unix, windows), feature = "std"))]
         {
             self.bvirgin = [0; NUM_BIG];
             self.bactive = [ActiveBig::empty(); NUM_BIG];
@@ -2383,9 +2383,9 @@ unsafe fn debug_validate_free_medium(p: *mut u8, span: *mut SpanMaster) {
     if p as usize <= base || p as usize >= base + npages * PAGE_SIZE {
         invalid("allox: medium dealloc outside owning span");
     }
-    #[cfg(all(unix, feature = "std"))]
+    #[cfg(all(any(unix, windows), feature = "std"))]
     let arena_owned = crate::arena::contains(base as *mut u8, npages * PAGE_SIZE);
-    #[cfg(not(all(unix, feature = "std")))]
+    #[cfg(not(all(any(unix, windows), feature = "std")))]
     let arena_owned = false;
     if arena_owned {
         let start = base + SPAN_MASTER_SIZE;
