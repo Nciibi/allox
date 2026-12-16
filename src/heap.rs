@@ -15,7 +15,8 @@ use crate::classes::{medium_capacity_for, span_pages_for, NUM_CLASSES, NUM_MEDIU
 #[cfg(all(any(unix, windows), feature = "std"))]
 use crate::page::BigMaster;
 use crate::page::{
-    pop_block, PageHeader, SpanMaster, FLAG_IN_PARTIAL, FLAG_NEEDS_REINIT, FLAG_VIRGIN, PAGE_SIZE,
+    next_of, pop_block, set_next, PageHeader, SpanMaster, FLAG_IN_PARTIAL, FLAG_NEEDS_REINIT,
+    FLAG_VIRGIN, PAGE_SIZE,
 };
 #[cfg(debug_assertions)]
 use crate::sys::MutexGuard;
@@ -192,7 +193,7 @@ unsafe fn fill_from_list(
             }
             match pop_block(&mut (*page).free_head) {
                 Some(b) => {
-                    *b.cast::<*mut u8>() = *chain;
+                    set_next(b, *chain);
                     *chain = b;
                     *count += 1;
                     (*page).free_count -= 1;
@@ -263,7 +264,7 @@ unsafe fn release_inner(
 ) -> PageFate {
     // Freed blocks are dirty by definition.
     (*page).flags &= !FLAG_VIRGIN;
-    *tail.cast::<*mut u8>() = (*page).free_head;
+    set_next(tail, (*page).free_head);
     (*page).free_head = head;
     (*page).free_count += n;
     (*page).used -= n;
@@ -546,7 +547,7 @@ impl GlobalHeap {
                 let mut last_slot = 0usize;
                 let mut cursor = chain;
                 for _ in 0..len {
-                    let next = *cursor.cast::<*mut u8>();
+                    let next = next_of(cursor);
                     let page = PageHeader::of(cursor);
                     let mut slot = last_slot;
                     if last_page != page {
@@ -568,10 +569,10 @@ impl GlobalHeap {
                         if g.head.is_null() {
                             g.head = cursor;
                         } else {
-                            *g.tail.cast::<*mut u8>() = cursor;
+                            set_next(g.tail, cursor);
                         }
                         g.tail = cursor;
-                        *cursor.cast::<*mut u8>() = ptr::null_mut();
+                        set_next(cursor, ptr::null_mut());
                     }
                     cursor = next;
                 }
@@ -744,7 +745,7 @@ unsafe fn mfill_from_list(
         }
         match pop_block(&mut (*span).free_head) {
             Some(b) => {
-                *b.cast::<*mut u8>() = *chain;
+                set_next(b, *chain);
                 *chain = b;
                 *count += 1;
                 (*span).free_count -= 1;
@@ -795,7 +796,7 @@ unsafe fn mrelease_inner(
 ) -> SpanFate {
     // Freed blocks are dirty by definition.
     (*span).flags &= !FLAG_VIRGIN;
-    *tail.cast::<*mut u8>() = (*span).free_head;
+    set_next(tail, (*span).free_head);
     (*span).free_head = head;
     (*span).free_count += n;
     (*span).used -= n;
@@ -1192,7 +1193,7 @@ unsafe fn bfill_from_list(
         }
         match pop_block(&mut (*span).free_head) {
             Some(b) => {
-                *b.cast::<*mut u8>() = *chain;
+                set_next(b, *chain);
                 *chain = b;
                 *count += 1;
                 (*span).free_count -= 1;
@@ -1234,10 +1235,10 @@ unsafe fn brelease_inner(
     // Freed blocks are dirty by definition.
     (*span).flags &= !FLAG_VIRGIN;
     let mut tail = chain;
-    while !(*tail.cast::<*mut u8>()).is_null() {
-        tail = *tail.cast::<*mut u8>();
+    while !next_of(tail).is_null() {
+        tail = next_of(tail);
     }
-    *tail.cast::<*mut u8>() = (*span).free_head;
+    set_next(tail, (*span).free_head);
     (*span).free_head = chain;
     (*span).free_count += n;
     (*span).used -= n;
