@@ -1014,7 +1014,7 @@ mod tests {
                     crossed = true;
                 }
                 count += 1;
-                current = *current.cast::<*mut u8>();
+                current = crate::page::next_of(current);
             }
             assert_eq!(count, expected);
             assert!(crossed);

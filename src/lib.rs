@@ -49,7 +49,9 @@ use crate::classes::{
 };
 #[cfg(all(any(unix, windows), feature = "std"))]
 use crate::page::BigMaster;
-use crate::page::{align_up, LargeHeader, SpanMaster, LARGE_HEADER_SIZE, LARGE_MAGIC, PAGE_MASK};
+use crate::page::{
+    align_up, next_of, set_next, LargeHeader, SpanMaster, LARGE_HEADER_SIZE, LARGE_MAGIC, PAGE_MASK,
+};
 use core::alloc::GlobalAlloc;
 use core::ptr;
 #[cfg(all(any(unix, windows), feature = "std"))]
@@ -254,14 +256,14 @@ unsafe fn take_one_small(class: usize) -> (*mut u8, bool) {
         return (ptr::null_mut(), false);
     }
     let first = chain;
-    let mut tail = *first.cast::<*mut u8>();
-    *first.cast::<*mut u8>() = ptr::null_mut();
+    let mut tail = next_of(first);
+    set_next(first, ptr::null_mut());
     for _ in 1..count {
         if tail.is_null() {
             break;
         }
-        let next = *tail.cast::<*mut u8>();
-        *tail.cast::<*mut u8>() = ptr::null_mut();
+        let next = next_of(tail);
+        set_next(tail, ptr::null_mut());
         HEAP.release_blocks(page::PageHeader::of(tail), tail, 1);
         tail = next;
     }
@@ -274,14 +276,14 @@ unsafe fn take_one_medium(mclass: usize) -> (*mut u8, bool) {
         return (ptr::null_mut(), false);
     }
     let first = chain;
-    let mut tail = *first.cast::<*mut u8>();
-    *first.cast::<*mut u8>() = ptr::null_mut();
+    let mut tail = next_of(first);
+    set_next(first, ptr::null_mut());
     for _ in 1..count {
         if tail.is_null() {
             break;
         }
-        let next = *tail.cast::<*mut u8>();
-        *tail.cast::<*mut u8>() = ptr::null_mut();
+        let next = next_of(tail);
+        set_next(tail, ptr::null_mut());
         let span = SpanMaster::of(tail);
         MEDIUM_HEAP.release_blocks(mclass, span, tail, tail, 1);
         tail = next;
@@ -296,14 +298,14 @@ unsafe fn take_one_big(bclass: usize) -> (*mut u8, bool) {
         return (ptr::null_mut(), false);
     }
     let first = chain;
-    let mut tail = *first.cast::<*mut u8>();
-    *first.cast::<*mut u8>() = ptr::null_mut();
+    let mut tail = next_of(first);
+    set_next(first, ptr::null_mut());
     for _ in 1..count {
         if tail.is_null() {
             break;
         }
-        let next = *tail.cast::<*mut u8>();
-        *tail.cast::<*mut u8>() = ptr::null_mut();
+        let next = next_of(tail);
+        set_next(tail, ptr::null_mut());
         let span = crate::arena::big_table_get(tail);
         BIG_HEAP.release_blocks(span, tail, 1);
         tail = next;
@@ -323,7 +325,7 @@ unsafe fn dealloc_small(p: *mut u8) {
     with_cache(
         |c| c.dealloc(p, class),
         || {
-            *p.cast::<*mut u8>() = ptr::null_mut();
+            set_next(p, ptr::null_mut());
             HEAP.release_blocks(page, p, 1);
         },
     );
@@ -383,7 +385,7 @@ unsafe fn realloc_small(
             if old_size != 0 {
                 ptr::copy_nonoverlapping(p, new_p, copied);
                 let page = page::PageHeader::of(p);
-                *p.cast::<*mut u8>() = ptr::null_mut();
+                set_next(p, ptr::null_mut());
                 HEAP.release_blocks(page, p, 1);
             }
             new_p
@@ -405,7 +407,7 @@ unsafe fn dealloc_medium(p: *mut u8, span: *mut SpanMaster) {
     with_cache(
         |c| c.dealloc_medium(p, mclass),
         || {
-            *p.cast::<*mut u8>() = ptr::null_mut();
+            set_next(p, ptr::null_mut());
             MEDIUM_HEAP.release_blocks(mclass, span, p, p, 1);
         },
     );
@@ -424,7 +426,7 @@ unsafe fn dealloc_big(p: *mut u8, span: *mut BigMaster) {
     with_cache(
         |c| c.dealloc_big(p, span),
         || {
-            *p.cast::<*mut u8>() = ptr::null_mut();
+            set_next(p, ptr::null_mut());
             BIG_HEAP.release_blocks(span, p, 1);
         },
     );
@@ -1623,7 +1625,7 @@ unsafe fn dealloc_with_layout(p: *mut u8, size: usize, align: usize) {
             |c| c.dealloc(p, class),
             || {
                 let page = page::PageHeader::of(p);
-                *p.cast::<*mut u8>() = ptr::null_mut();
+                set_next(p, ptr::null_mut());
                 HEAP.release_blocks(page, p, 1);
             },
         );
@@ -1690,7 +1692,7 @@ unsafe fn dealloc_tiered(p: *mut u8, size: usize, align: usize) {
         |c| c.dealloc_medium(p, mclass),
         || {
             let span = SpanMaster::of(p);
-            *p.cast::<*mut u8>() = ptr::null_mut();
+            set_next(p, ptr::null_mut());
             MEDIUM_HEAP.release_blocks(mclass, span, p, p, 1);
         },
     );
@@ -2837,13 +2839,13 @@ mod header_probe_tests {
         unsafe {
             let (p, _) = take_one_small(0);
             assert!(!p.is_null());
-            assert!((*p.cast::<*mut u8>()).is_null());
+            assert!(next_of(p).is_null());
             HEAP.release_blocks(page::PageHeader::of(p), p, 1);
 
             let mclass = medium_class_for_size(MAX_SMALL_SIZE + 1);
             let (p, _) = take_one_medium(mclass);
             assert!(!p.is_null());
-            assert!((*p.cast::<*mut u8>()).is_null());
+            assert!(next_of(p).is_null());
             let span = SpanMaster::of(p);
             assert!(!span.is_null());
             MEDIUM_HEAP.release_blocks(mclass, span, p, p, 1);
@@ -2853,7 +2855,7 @@ mod header_probe_tests {
                 let bclass = big_class_for_size(MAX_MEDIUM_BLOCK + 1);
                 let (p, _) = take_one_big(bclass);
                 assert!(!p.is_null());
-                assert!((*p.cast::<*mut u8>()).is_null());
+                assert!(next_of(p).is_null());
                 let span = crate::arena::big_table_get(p);
                 assert!(!span.is_null());
                 BIG_HEAP.release_blocks(span, p, 1);
