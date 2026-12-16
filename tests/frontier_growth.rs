@@ -1,4 +1,4 @@
-#![cfg(all(unix, feature = "std"))]
+#![cfg(all(any(unix, windows), feature = "std"))]
 
 use allox::Allox;
 use std::alloc::{GlobalAlloc, Layout};

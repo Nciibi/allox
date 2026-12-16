@@ -111,9 +111,9 @@ fn realloc_growth_counts_promotion_and_copies() {
         //   - Everywhere else: one per growth. Big spans and the arena
         //     frontier do not exist, so each step is an ordinary
         //     allocate-copy-free through the large path.
-        #[cfg(all(unix, feature = "std"))]
+        #[cfg(all(any(unix, windows), feature = "std"))]
         let expected_relocations: u64 = 1;
-        #[cfg(not(all(unix, feature = "std")))]
+        #[cfg(not(all(any(unix, windows), feature = "std")))]
         let expected_relocations: u64 = 4;
 
         assert_eq!(
@@ -130,7 +130,7 @@ fn realloc_growth_counts_promotion_and_copies() {
         );
         assert_eq!(
             delta(chain_start.realloc_promotions, chain_end.realloc_promotions),
-            if cfg!(all(unix, feature = "std")) {
+            if cfg!(all(any(unix, windows), feature = "std")) {
                 1
             } else {
                 0

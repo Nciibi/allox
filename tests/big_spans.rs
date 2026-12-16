@@ -54,7 +54,7 @@ fn big_boundary_routing() {
 
         let top = malloc(BIG_TOP);
         assert!(!top.is_null());
-        #[cfg(all(unix, feature = "std"))]
+        #[cfg(all(any(unix, windows), feature = "std"))]
         assert_eq!(allox::usable_size(top), BIG_TOP);
         assert!(allox::usable_size(top) >= BIG_TOP);
         free(top);

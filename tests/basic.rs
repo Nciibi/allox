@@ -264,7 +264,7 @@ fn aligned_realloc_preserves_alignment() {
     }
 }
 
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(any(unix, windows), feature = "std"))]
 #[test]
 fn forged_large_header_does_not_steal_medium_free() {
     #[repr(C, align(16))]
