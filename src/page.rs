@@ -366,11 +366,40 @@ pub(crate) fn align_up(v: usize, align: usize) -> usize {
     (v + align - 1) & !(align - 1)
 }
 
-// Intrusive free-list ops: a free block's first word holds the next pointer.
+// Intrusive free-list ops: a free block's first word holds the next
+// pointer, encoded as `next ^ block_addr ^ LINK_KEY`.
+//
+// Encoding is always-on (cheap hardening): a heap overflow that scribbles
+// over a free block's first word no longer plants a chosen next-pointer —
+// the decoded value is garbage that fails the page-range checks on the
+// refill/release paths instead of silently splicing attacker blocks into
+// the list. `LINK_KEY` derives from a static's address, giving per-process
+// ASLR entropy with no initialization race and no allocation. This is the
+// mimalloc secure-mode encoding shape without guard pages/quarantine
+// (explicit non-goals for 0.2: see README Status).
+
+static LINK_ANCHOR: u8 = 0;
+
+#[inline]
+fn link_key() -> usize {
+    (core::ptr::addr_of!(LINK_ANCHOR) as usize).rotate_left(17) ^ 0xA110_CCA7_E5A1_1E5Dusize
+}
+
+/// Decode the next pointer stored in free block `b`.
+#[inline]
+pub(crate) unsafe fn next_of(b: *mut u8) -> *mut u8 {
+    (*b.cast::<usize>() ^ b as usize ^ link_key()) as *mut u8
+}
+
+/// Encode `next` as free block `b`'s link word.
+#[inline]
+pub(crate) unsafe fn set_next(b: *mut u8, next: *mut u8) {
+    *b.cast::<usize>() = next as usize ^ b as usize ^ link_key();
+}
 
 #[inline]
 pub(crate) unsafe fn push_block(head: &mut *mut u8, b: *mut u8) {
-    *b.cast::<*mut u8>() = *head;
+    set_next(b, *head);
     *head = b;
 }
 
@@ -380,7 +409,7 @@ pub(crate) unsafe fn pop_block(head: &mut *mut u8) -> Option<*mut u8> {
     if b.is_null() {
         None
     } else {
-        *head = *b.cast::<*mut u8>();
+        *head = next_of(b);
         Some(b)
     }
 }
