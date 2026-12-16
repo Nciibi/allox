@@ -22,7 +22,7 @@ use crate::heap::BIG_HEAP;
 use crate::heap::{PageReleaseChunk, ReleaseChunk, MEDIUM_HEAP, REFILL_BATCH};
 #[cfg(all(any(unix, windows), feature = "std"))]
 use crate::page::BigMaster;
-use crate::page::{pop_block, push_block, PageHeader, SpanMaster};
+use crate::page::{next_of, pop_block, push_block, set_next, PageHeader, SpanMaster};
 #[cfg(all(feature = "std", any(unix, windows)))]
 use core::cell::UnsafeCell;
 use core::mem::MaybeUninit;
@@ -1045,12 +1045,12 @@ impl ThreadCache {
                     self.claim_page(page);
                     last_page = page;
                 }
-                b = *b.cast::<*mut u8>();
+                b = next_of(b);
             }
         }
         // Split one block off to return; the rest stay in the bin.
         let first = chain;
-        let rest = *first.cast::<*mut u8>();
+        let rest = next_of(first);
         let bin = &mut self.bins[class];
         bin.head = rest;
         bin.len += count - 1;
@@ -1303,12 +1303,12 @@ impl ThreadCache {
                         claimed = span;
                     }
                 }
-                b = *b.cast::<*mut u8>();
+                b = next_of(b);
             }
         }
         let first = chain;
-        let rest = *first.cast::<*mut u8>();
-        *first.cast::<*mut u8>() = ptr::null_mut();
+        let rest = next_of(first);
+        set_next(first, ptr::null_mut());
         if !single_span {
             let bin = &mut self.mbins[mclass];
             debug_assert!(bin.head.is_null());
@@ -1541,22 +1541,22 @@ impl ThreadCache {
                     let id = self.tid();
                     (*span).owner.store(id, Ordering::Relaxed);
                 }
-                b = *b.cast::<*mut u8>();
+                b = next_of(b);
             }
         }
         let first = chain;
         let source = crate::arena::big_table_get(first);
         let mut single = !source.is_null();
-        let mut cursor = *first.cast::<*mut u8>();
+        let mut cursor = next_of(first);
         for _ in 1..count {
             if cursor.is_null() || crate::arena::big_table_get(cursor) != source {
                 single = false;
                 break;
             }
-            cursor = *cursor.cast::<*mut u8>();
+            cursor = next_of(cursor);
         }
-        let rest = *first.cast::<*mut u8>();
-        *first.cast::<*mut u8>() = ptr::null_mut();
+        let rest = next_of(first);
+        set_next(first, ptr::null_mut());
         if single {
             let active = &mut self.bactive[bclass];
             debug_assert!(active.head.is_null());
@@ -1694,8 +1694,8 @@ impl ThreadCache {
         }
         self.note_flush(len as u64);
         let mut tail = head;
-        while !(*tail.cast::<*mut u8>()).is_null() {
-            tail = *tail.cast::<*mut u8>();
+        while !next_of(tail).is_null() {
+            tail = next_of(tail);
         }
         self.cached_bytes = self.cached_bytes.saturating_sub(block_size * len as usize);
         self.tier_cached_bytes = self
@@ -1836,7 +1836,7 @@ impl ThreadCache {
         let mut ng = 0usize;
         let mut cursor = chain;
         for _ in 0..len {
-            let next = *cursor.cast::<*mut u8>();
+            let next = next_of(cursor);
             let page = PageHeader::of(cursor);
             let mut slot = None;
             for (i, entry) in groups.iter().take(ng).enumerate() {
@@ -1918,7 +1918,7 @@ impl ThreadCache {
                 self.cached_bytes = self.cached_bytes.saturating_sub(block_size);
 
                 let page = PageHeader::of(b);
-                *b.cast::<*mut u8>() = ptr::null_mut();
+                set_next(b, ptr::null_mut());
                 let mut slot = None;
                 for (i, entry) in groups.iter().take(ng).enumerate() {
                     let g = unsafe { entry.assume_init_ref() };
@@ -1930,7 +1930,7 @@ impl ThreadCache {
                 match slot {
                     Some(i) => {
                         let g = unsafe { groups[i].assume_init_mut() };
-                        *g.tail.cast::<*mut u8>() = b;
+                        set_next(g.tail, b);
                         g.tail = b;
                         g.n += 1;
                     }
@@ -2003,7 +2003,7 @@ impl ThreadCache {
 
                 let master = SpanMaster::of(b);
                 debug_assert!(!master.is_null());
-                *b.cast::<*mut u8>() = ptr::null_mut();
+                set_next(b, ptr::null_mut());
                 let mut slot = None;
                 for (i, entry) in groups.iter().take(ng).enumerate() {
                     let g = unsafe { entry.assume_init_ref() };
@@ -2015,7 +2015,7 @@ impl ThreadCache {
                 match slot {
                     Some(i) => {
                         let g = unsafe { groups[i].assume_init_mut() };
-                        *g.tail.cast::<*mut u8>() = b;
+                        set_next(g.tail, b);
                         g.tail = b;
                         g.n += 1;
                     }
@@ -2077,8 +2077,8 @@ impl ThreadCache {
         }
         self.note_flush(len as u64);
         let mut tail = head;
-        while !(*tail.cast::<*mut u8>()).is_null() {
-            tail = *tail.cast::<*mut u8>();
+        while !next_of(tail).is_null() {
+            tail = next_of(tail);
         }
         self.cached_bytes = self.cached_bytes.saturating_sub(block_size * len as usize);
         self.tier_cached_bytes = self
@@ -2126,7 +2126,7 @@ impl ThreadCache {
 
                 let master = crate::arena::big_table_get(b);
                 debug_assert!(!master.is_null() && (*master).contains(b));
-                *b.cast::<*mut u8>() = ptr::null_mut();
+                set_next(b, ptr::null_mut());
                 let mut slot = None;
                 for (i, entry) in groups.iter().take(ng).enumerate() {
                     let g = unsafe { entry.assume_init_ref() };
@@ -2138,7 +2138,7 @@ impl ThreadCache {
                 match slot {
                     Some(i) => {
                         let g = unsafe { groups[i].assume_init_mut() };
-                        *g.tail.cast::<*mut u8>() = b;
+                        set_next(g.tail, b);
                         g.tail = b;
                         g.n += 1;
                     }
@@ -2362,7 +2362,7 @@ unsafe fn debug_validate_free(p: *mut u8) {
         if cur == p {
             invalid("allox: double free detected");
         }
-        cur = *cur.cast::<*mut u8>();
+        cur = next_of(cur);
         steps -= 1;
     }
 }
@@ -2425,7 +2425,7 @@ unsafe fn debug_validate_free_medium(p: *mut u8, span: *mut SpanMaster) {
         if cur.is_null() {
             break;
         }
-        cur = *cur.cast::<*mut u8>();
+        cur = next_of(cur);
         steps -= 1;
     }
 }
@@ -2467,7 +2467,7 @@ unsafe fn debug_validate_free_big(p: *mut u8, span: *mut BigMaster) {
         if cur.is_null() {
             break;
         }
-        cur = *cur.cast::<*mut u8>();
+        cur = next_of(cur);
         steps -= 1;
     }
 }
