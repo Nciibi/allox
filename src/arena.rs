@@ -81,45 +81,52 @@ const PROT_NONE: i32 = 0x00;
 // Same allowlist and reasoning as `crate::sys::unix`: MAP_ANONYMOUS is not
 // portable, so only targets whose value has been checked are listed, and an
 // unlisted target is a compile error rather than a silently wrong constant.
-#[cfg(any(target_os = "linux", target_os = "android",))]
+#[cfg(all(unix, any(target_os = "linux", target_os = "android")))]
 const MAP_ANONYMOUS: i32 = 0x20; // MAP_ANONYMOUS
 
-#[cfg(any(
-    target_os = "macos",
-    target_os = "ios",
-    target_os = "tvos",
-    target_os = "watchos",
-    target_os = "visionos",
-    target_os = "freebsd",
-    target_os = "netbsd",
-    target_os = "openbsd",
-    target_os = "dragonfly",
+#[cfg(all(
+    unix,
+    any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "tvos",
+        target_os = "watchos",
+        target_os = "visionos",
+        target_os = "freebsd",
+        target_os = "netbsd",
+        target_os = "openbsd",
+        target_os = "dragonfly",
+    )
 ))]
 const MAP_ANONYMOUS: i32 = 0x1000; // MAP_ANON
 
-#[cfg(any(target_os = "solaris", target_os = "illumos",))]
+#[cfg(all(unix, any(target_os = "solaris", target_os = "illumos")))]
 const MAP_ANONYMOUS: i32 = 0x100; // MAP_ANON
 
-#[cfg(not(any(
-    target_os = "linux",
-    target_os = "android",
-    target_os = "macos",
-    target_os = "ios",
-    target_os = "tvos",
-    target_os = "watchos",
-    target_os = "visionos",
-    target_os = "freebsd",
-    target_os = "netbsd",
-    target_os = "openbsd",
-    target_os = "dragonfly",
-    target_os = "solaris",
-    target_os = "illumos",
-)))]
+#[cfg(all(
+    unix,
+    not(any(
+        target_os = "linux",
+        target_os = "android",
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "tvos",
+        target_os = "watchos",
+        target_os = "visionos",
+        target_os = "freebsd",
+        target_os = "netbsd",
+        target_os = "openbsd",
+        target_os = "dragonfly",
+        target_os = "solaris",
+        target_os = "illumos",
+    ))
+))]
 compile_error!(
     "allox: MAP_ANONYMOUS is not verified for this unix target; see the \
      matching note in src/sys/unix.rs."
 );
 
+#[cfg(unix)]
 extern "C" {
     fn mmap(
         addr: *mut core::ffi::c_void,
@@ -130,6 +137,73 @@ extern "C" {
         offset: i64,
     ) -> *mut core::ffi::c_void;
     fn munmap(addr: *mut core::ffi::c_void, len: usize) -> i32;
+}
+
+/// Reserve `total` bytes of uncommitted address space. Returns the raw base,
+/// or null/`usize::MAX` is *not* used here — the caller checks via
+/// [`backend_reserve_failed`]. Splitting the failure sentinel per backend
+/// keeps the unix `MAP_FAILED == -1` and Windows `NULL` conventions local.
+#[cfg(unix)]
+unsafe fn backend_reserve(total: usize) -> usize {
+    mmap(
+        ptr::null_mut(),
+        total,
+        PROT_NONE,
+        MAP_PRIVATE | MAP_ANONYMOUS,
+        -1,
+        0,
+    ) as usize
+}
+
+#[cfg(unix)]
+fn backend_reserve_failed(raw: usize) -> bool {
+    raw == usize::MAX
+}
+
+/// Release a reserved-but-uncommitted range (alignment slack trim only,
+/// once per process). Never called on committed slices.
+#[cfg(unix)]
+unsafe fn backend_unreserve(addr: usize, len: usize) {
+    let _ = munmap(addr as *mut core::ffi::c_void, len);
+}
+
+#[cfg(windows)]
+const MEM_RESERVE: u32 = 0x2000;
+#[cfg(windows)]
+const MEM_COMMIT: u32 = 0x1000;
+#[cfg(windows)]
+const MEM_RELEASE: u32 = 0x8000;
+#[cfg(windows)]
+const PAGE_NOACCESS: u32 = 0x01;
+#[cfg(windows)]
+const PAGE_READWRITE: u32 = 0x04;
+
+#[cfg(windows)]
+extern "system" {
+    fn VirtualAlloc(
+        addr: *mut core::ffi::c_void,
+        size: usize,
+        alloc_type: u32,
+        protect: u32,
+    ) -> *mut core::ffi::c_void;
+    fn VirtualFree(addr: *mut core::ffi::c_void, size: usize, free_type: u32) -> i32;
+}
+
+#[cfg(windows)]
+unsafe fn backend_reserve(total: usize) -> usize {
+    // Allocation granularity on Windows is 64 KiB, so the result is already
+    // ARENA_ALIGN-aligned; the caller's trim is a no-op in practice.
+    VirtualAlloc(ptr::null_mut(), total, MEM_RESERVE, PAGE_NOACCESS) as usize
+}
+
+#[cfg(windows)]
+fn backend_reserve_failed(raw: usize) -> bool {
+    raw == 0
+}
+
+#[cfg(windows)]
+unsafe fn backend_unreserve(addr: usize, len: usize) {
+    let _ = VirtualFree(addr as *mut core::ffi::c_void, len, MEM_RELEASE);
 }
 
 /// (offset bytes from arena start, pages). Values, never intrusive links:
