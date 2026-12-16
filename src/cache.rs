@@ -72,7 +72,21 @@ static CACHE_BUDGET_EPOCH: AtomicU32 = AtomicU32::new(0);
 fn thread_cache_budget() -> usize {
     #[cfg(feature = "std")]
     {
-        CACHE_BUDGET.load(core::sync::atomic::Ordering::Relaxed)
+        // Scale the per-thread budget down as core count grows: a flat
+        // 32 MiB per thread is fine at 8 threads and a multi-GiB retention
+        // liability at 128. Effective budget = base / max(1, cpus/8),
+        // floored at 256 KiB so small caches still absorb refill batches.
+        // `set_thread_cache_budget` sets the base; the divisor is computed
+        // once from `available_parallelism` (no allocation, no env reads).
+        static DIVISOR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+        let divisor = *DIVISOR.get_or_init(|| {
+            let cpus = std::thread::available_parallelism()
+                .map(|n| n.get())
+                .unwrap_or(8);
+            (cpus / 8).max(1)
+        });
+        let base = CACHE_BUDGET.load(core::sync::atomic::Ordering::Relaxed);
+        (base / divisor).max(256 * 1024)
     }
     #[cfg(not(feature = "std"))]
     DEFAULT_THREAD_CACHE_BUDGET
