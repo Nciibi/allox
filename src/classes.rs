@@ -260,9 +260,9 @@ pub(crate) const fn medium_class_for_size(size: usize) -> usize {
 
 /// Room a big block needs at the span base: the master header is 64 bytes on
 /// 64-bit and 48 bytes on narrower targets. Data chunks reserve nothing.
-#[cfg(all(target_pointer_width = "64", unix, feature = "std"))]
+#[cfg(all(target_pointer_width = "64", any(unix, windows), feature = "std"))]
 const BIG_MASTER_RESERVE: usize = 64;
-#[cfg(all(not(target_pointer_width = "64"), unix, feature = "std"))]
+#[cfg(all(not(target_pointer_width = "64"), any(unix, windows), feature = "std"))]
 const BIG_MASTER_RESERVE: usize = 48;
 
 /// Largest big block (explicit top class). Requests above this stay on the

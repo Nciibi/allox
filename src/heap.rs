@@ -1085,9 +1085,9 @@ const MAX_EMPTY_BIG_SPAN_BYTES_PER_CLASS: usize = 8 * 1024 * 1024;
 /// Cap on cold (discarded-physical, retained-virtual) big-span bytes per
 /// class. Deep on 64-bit where virtual is free (starting values; tune by
 /// bench with RSS assertions — see DESIGN_SPANS_BIG.md open question 3).
-#[cfg(all(target_pointer_width = "64", unix, feature = "std"))]
+#[cfg(all(target_pointer_width = "64", any(unix, windows), feature = "std"))]
 const MAX_COLD_BIG_SPAN_BYTES_PER_CLASS: usize = 256 * 1024 * 1024;
-#[cfg(all(not(target_pointer_width = "64"), unix, feature = "std"))]
+#[cfg(all(not(target_pointer_width = "64"), any(unix, windows), feature = "std"))]
 const MAX_COLD_BIG_SPAN_BYTES_PER_CLASS: usize = 16 * 1024 * 1024;
 
 /// Cold big-span array slots per class (values, never intrusive links —
