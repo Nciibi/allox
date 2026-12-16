@@ -364,15 +364,37 @@ impl Arena {
         // SAFETY: range is exclusively claimed (bump CAS or hole pop under
         // lock) inside our live reservation, so MAP_FIXED cannot clobber
         // anything else. Anonymous/private, fresh zero pages guaranteed.
-        let ret = mmap(
-            base as *mut core::ffi::c_void,
-            len,
-            PROT_READ_WRITE,
-            MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED,
-            -1,
-            0,
-        ) as usize;
-        ret == base
+        #[cfg(unix)]
+        {
+            let ret = mmap(
+                base as *mut core::ffi::c_void,
+                len,
+                PROT_READ_WRITE,
+                MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED,
+                -1,
+                0,
+            ) as usize;
+            ret == base
+        }
+        #[cfg(windows)]
+        {
+            // Range is always reserved-but-uncommitted here (bump ranges
+            // were never committed; holes were decommitted by `release`'s
+            // discard), which is the state `VirtualAlloc(MEM_COMMIT)`
+            // requires. Fresh commits read as zeros, same as MAP_FIXED.
+            let ret = VirtualAlloc(
+                base as *mut core::ffi::c_void,
+                len,
+                MEM_COMMIT,
+                PAGE_READWRITE,
+            ) as usize;
+            ret == base
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            let _ = (base, len);
+            false
+        }
     }
 
     /// Pop a best-fit hole of at least `pages`. Returns the base address with
