@@ -1040,7 +1040,7 @@ unsafe fn alloc_large_ex(
     (ret as *mut u8, true, true)
 }
 
-#[cfg(all(unix, feature = "std", feature = "telemetry"))]
+#[cfg(all(any(unix, windows), feature = "std", feature = "telemetry"))]
 fn note_large_growth(old_size: usize, new_size: usize) {
     let delta = new_size.saturating_sub(old_size) as u64;
     if delta == 0 {
